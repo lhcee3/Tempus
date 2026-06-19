@@ -1,36 +1,92 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Tempus
 
-## Getting Started
+**Pay-per-minute human tasks for AI agents.** Machines buy human attention via x402 + Algorand USDC. No accounts. No subscriptions.
 
-First, run the development server:
+📖 **[Full documentation →](./docs/README.md)** | Web: `/docs`
+
+---
+
+## What's new
+
+| Feature | Description |
+|---------|-------------|
+| **x402 agent API** | `POST /api/v1/task` → 402 → pay → retry with tx header |
+| **Per-minute billing** | Escrow upfront, bill actual minutes, refund unused USDC |
+| **Structured tasks** | `text`, `image_label`, `captcha`, `verify_photo` |
+| **Webhooks** | `callbackUrl` + HMAC signature on completion |
+| **Live queue (SSE)** | `/api/sse/tasks` streams paid tasks to dashboard |
+| **Payout outbox** | Reliable payouts/refunds with cron retry |
+| **Audit log** | Every status change in `task_events` |
+
+---
+
+## Quick start
 
 ```bash
+cd tempus-app
+npm install
+cp .env.example .env.local   # fill in values
+# Run src/server/db/schema.sql in Neon
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- Home: http://localhost:3000
+- Dashboard: http://localhost:3000/dashboard
+- Docs: http://localhost:3000/docs
+- Agent API: `POST http://localhost:3000/api/v1/task`
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm test    # 11 tests, mocked DB + Algorand
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+---
 
-## Learn More
+## Project structure
 
-To learn more about Next.js, take a look at the following resources:
+```
+src/
+├── app/api/v1/task/       # x402 REST API (agents)
+├── app/api/sse/tasks/     # Live queue stream (workers)
+├── app/api/trpc/          # Typed API (dashboard)
+├── server/domain/         # Billing, state machine, types
+├── server/services/       # TaskService, webhooks, outbox
+└── docs/                  # Architecture markdown + diagrams
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+See [docs/architecture.md](./docs/architecture.md) for full diagrams.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+---
 
-## Deploy on Vercel
+## Agent example (x402)
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+# 1. Create → receive 402
+curl -X POST http://localhost:3000/api/v1/task \
+  -H "Content-Type: application/json" \
+  -d '{"description":"Is this a stop sign?","taskType":"image_label","maxMinutes":3,"payerAddress":"YOUR_ADDRESS"}'
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+# 2. Pay USDC on Algorand (note = taskId)
+
+# 3. Retry with payment proof
+curl -X POST http://localhost:3000/api/v1/task \
+  -H "X-Task-Id: <taskId>" \
+  -H "X-Payment-Tx-Id: <txId>" \
+  -d '{"description":"Is this a stop sign?"}'
+```
+
+See [docs/agent-flow.md](./docs/agent-flow.md) for the full sequence diagram.
+
+---
+
+## Deployment
+
+1. Push to GitHub → import to Vercel
+2. Set env vars from `.env.example`
+3. Run `schema.sql` in Neon (or `migrations/001_tempus_upgrade.sql` to upgrade)
+4. Fund platform wallet with USDC + ALGO
+
+---
+
+## License
+
+MIT
