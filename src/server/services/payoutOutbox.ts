@@ -127,11 +127,28 @@ export async function processOutbox(sql: Sql): Promise<{
       const message =
         error instanceof Error ? error.message : "Unknown payout error";
 
+      const nextAttempts = entry.attempts + 1;
+
       await sql`
         UPDATE payout_outbox
-        SET status = 'failed', attempts = attempts + 1, last_error = ${message}
+        SET status = 'failed', attempts = ${nextAttempts}, last_error = ${message}
         WHERE id = ${entry.id}
       `;
+
+      if (nextAttempts >= MAX_ATTEMPTS) {
+        await sql`
+          INSERT INTO dead_letters (outbox_id, task_id, kind, to_address, amount, last_error)
+          VALUES (
+            ${entry.id},
+            ${entry.task_id},
+            ${entry.kind},
+            ${entry.to_address},
+            ${entry.amount},
+            ${message}
+          )
+        `;
+      }
+
       failed++;
     }
   }

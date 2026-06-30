@@ -3,19 +3,28 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { trpc } from "@/trpc/react";
-import { ALGORAND_ADDRESS_REGEX, CLAIM_TIMEOUT_MINUTES } from "@/utils/constants";
+import {
+  CLAIM_TIMEOUT_MINUTES,
+  SESSION_EARNINGS_KEY,
+} from "@/utils/constants";
+import type { TaskType } from "@/server/domain/types";
 import {
   TaskCardContent,
   type PaidTask,
 } from "@/app/dashboard/_components/TaskCard";
+import {
+  loadTaskTypeFilters,
+  TaskTypeFilter,
+} from "@/app/dashboard/_components/TaskTypeFilter";
 import { useTaskStream } from "@/app/dashboard/_components/useTaskStream";
-
-const WORKER_ADDRESS_KEY = "tempus_worker_address";
+import { WorkerAuth } from "@/app/dashboard/_components/WorkerAuth";
+import { WORKER_ADDRESS_KEY, WORKER_VERIFIED_KEY } from "@/utils/peraWallet";
 
 export default function DashboardPage() {
   const [workerAddress, setWorkerAddress] = useState("");
-  const [addressInput, setAddressInput] = useState("");
-  const [addressError, setAddressError] = useState("");
+  const [verified, setVerified] = useState(false);
+  const [taskTypes, setTaskTypes] = useState<TaskType[]>([]);
+  const [sessionEarnings, setSessionEarnings] = useState(0);
   const [claimedTask, setClaimedTask] = useState<PaidTask | null>(null);
   const [answer, setAnswer] = useState("");
   const [selectedOption, setSelectedOption] = useState("");
@@ -23,10 +32,25 @@ export default function DashboardPage() {
   const [errorMessage, setErrorMessage] = useState("");
 
   const utils = trpc.useUtils();
-  const stream = useTaskStream<PaidTask>(Boolean(workerAddress) && !claimedTask);
+  const enabledTypes = taskTypes.length > 0 ? taskTypes : undefined;
+
+  const stream = useTaskStream<PaidTask>(Boolean(workerAddress) && !claimedTask, {
+    workerAddress,
+    taskTypes: enabledTypes,
+  });
+
+  const priceQuote = trpc.health.platformStatus.useQuery(undefined, {
+    refetchInterval: 15_000,
+    enabled: Boolean(workerAddress),
+  });
+
+  const workerProfile = trpc.worker.profile.useQuery(
+    { address: workerAddress },
+    { enabled: Boolean(workerAddress) },
+  );
 
   const paidTasksQuery = trpc.task.getPaid.useQuery(
-    { workerAddress },
+    { workerAddress, taskTypes: enabledTypes },
     {
       refetchInterval: stream.connected ? false : 3_000,
       enabled: Boolean(workerAddress) && !stream.connected,
@@ -55,6 +79,13 @@ export default function DashboardPage() {
         "goldTask" in data && data.goldTask
           ? ` · accuracy ${(data.accuracyScore * 100).toFixed(0)}%${data.correct ? " ✓" : " ✗"}`
           : "";
+
+      if (earned > 0) {
+        const next = sessionEarnings + earned;
+        setSessionEarnings(next);
+        localStorage.setItem(SESSION_EARNINGS_KEY, String(next));
+      }
+
       setSuccessMessage(
         `Paid $${earned.toFixed(2)} USDC for ${billed} min${txPart}${goldPart}`,
       );
@@ -62,29 +93,28 @@ export default function DashboardPage() {
       setAnswer("");
       setSelectedOption("");
       void utils.task.getPaid.invalidate();
+      void utils.worker.profile.invalidate();
     },
     onError: (error) => setErrorMessage(error.message),
   });
 
   useEffect(() => {
     const stored = localStorage.getItem(WORKER_ADDRESS_KEY);
+    const isVerified = localStorage.getItem(WORKER_VERIFIED_KEY) === "true";
+    const earnings = Number.parseFloat(
+      localStorage.getItem(SESSION_EARNINGS_KEY) ?? "0",
+    );
     if (stored) {
       setWorkerAddress(stored);
-      setAddressInput(stored);
+      setVerified(isVerified);
+    }
+    setTaskTypes(loadTaskTypeFilters());
+    setSessionEarnings(Number.isFinite(earnings) ? earnings : 0);
+
+    if ("serviceWorker" in navigator) {
+      void navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
   }, []);
-
-  function saveWorkerAddress() {
-    const trimmed = addressInput.trim().toUpperCase();
-    if (!ALGORAND_ADDRESS_REGEX.test(trimmed)) {
-      setAddressError("Enter a valid 58-character Algorand address");
-      return;
-    }
-    localStorage.setItem(WORKER_ADDRESS_KEY, trimmed);
-    setWorkerAddress(trimmed);
-    setAddressError("");
-    setErrorMessage("");
-  }
 
   function handleClaim(task: PaidTask) {
     setSuccessMessage("");
@@ -113,6 +143,15 @@ export default function DashboardPage() {
     });
   }
 
+  function handleDisconnect() {
+    localStorage.removeItem(WORKER_ADDRESS_KEY);
+    localStorage.removeItem(WORKER_VERIFIED_KEY);
+    localStorage.removeItem(SESSION_EARNINGS_KEY);
+    setWorkerAddress("");
+    setVerified(false);
+    setSessionEarnings(0);
+  }
+
   const payload =
     claimedTask &&
     (typeof claimedTask.payload === "string"
@@ -121,54 +160,58 @@ export default function DashboardPage() {
 
   if (!workerAddress) {
     return (
-      <div className="mx-auto flex min-h-screen max-w-lg flex-col justify-center gap-6 p-8">
-        <div>
-          <h1 className="text-2xl font-semibold text-zinc-900">Worker setup</h1>
-          <p className="mt-2 text-sm text-zinc-600">
-            Paste your Algorand wallet address. You earn USDC per minute of work.
-          </p>
-        </div>
-        <div className="flex flex-col gap-2">
-          <label htmlFor="address" className="text-sm font-medium text-zinc-700">
-            Algorand address
-          </label>
-          <input
-            id="address"
-            type="text"
-            value={addressInput}
-            onChange={(e) => setAddressInput(e.target.value)}
-            placeholder="58-character address"
-            className="rounded-lg border border-zinc-300 px-3 py-2 font-mono text-sm"
-          />
-          {addressError && <p className="text-sm text-red-600">{addressError}</p>}
-        </div>
-        <button
-          type="button"
-          onClick={saveWorkerAddress}
-          className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
-        >
-          Start earning
-        </button>
-        <Link href="/" className="text-sm text-zinc-500 hover:text-zinc-700">
-          ← Home
-        </Link>
-      </div>
+      <WorkerAuth
+        onAuthenticated={(addr) => {
+          setWorkerAddress(addr);
+          setVerified(localStorage.getItem(WORKER_VERIFIED_KEY) === "true");
+        }}
+      />
     );
   }
 
   return (
-    <div className="mx-auto min-h-screen max-w-3xl p-8">
-      <header className="mb-8 flex items-center justify-between">
+    <div className="mx-auto min-h-screen max-w-3xl p-4 sm:p-8">
+      <header className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold text-zinc-900">Live queue</h1>
           <p className="mt-1 font-mono text-xs text-zinc-500">{workerAddress}</p>
-          <p className="mt-1 text-xs text-zinc-400">
-            {stream.connected ? "● Live (SSE)" : "○ Polling every 3s"}
-          </p>
+          <div className="mt-1 flex flex-wrap gap-2 text-xs text-zinc-400">
+            <span>{stream.connected ? "● Live (SSE)" : "○ Polling every 3s"}</span>
+            {verified && (
+              <span className="rounded bg-green-100 px-1.5 text-green-700">
+                Pera verified
+              </span>
+            )}
+            {workerProfile.data && (
+              <span>
+                Accuracy {(workerProfile.data.accuracy_score * 100).toFixed(0)}%
+              </span>
+            )}
+            {priceQuote.data && (
+              <span className="rounded bg-blue-50 px-1.5 text-blue-700">
+                Surge {priceQuote.data.surgeMultiplier}× · $
+                {priceQuote.data.effectiveRateUsdcPerMin}/min
+              </span>
+            )}
+          </div>
         </div>
-        <Link href="/" className="text-sm text-zinc-500 hover:text-zinc-700">
-          Home
-        </Link>
+        <div className="flex flex-col items-end gap-1">
+          <p className="font-mono text-sm font-semibold text-green-700">
+            Session: ${sessionEarnings.toFixed(2)} USDC
+          </p>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={handleDisconnect}
+              className="text-sm text-zinc-500 hover:text-zinc-700"
+            >
+              Sign out
+            </button>
+            <Link href="/" className="text-sm text-zinc-500 hover:text-zinc-700">
+              Home
+            </Link>
+          </div>
+        </div>
       </header>
 
       {stream.error && (
@@ -228,8 +271,7 @@ export default function DashboardPage() {
             type="button"
             onClick={handleSubmit}
             disabled={
-              submitMutation.isPending ||
-              (!selectedOption && !answer.trim())
+              submitMutation.isPending || (!selectedOption && !answer.trim())
             }
             className="mt-3 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-500 disabled:opacity-50"
           >
@@ -238,7 +280,8 @@ export default function DashboardPage() {
         </section>
       ) : (
         <section>
-          <h2 className="mb-4 text-lg font-medium text-zinc-800">Open tasks</h2>
+          <h2 className="mb-2 text-lg font-medium text-zinc-800">Open tasks</h2>
+          <TaskTypeFilter selected={taskTypes} onChange={setTaskTypes} />
 
           {!stream.connected && paidTasksQuery.isLoading && (
             <p className="text-sm text-zinc-500">Loading…</p>
@@ -254,14 +297,14 @@ export default function DashboardPage() {
             {tasks.map((task) => (
               <li
                 key={task.id}
-                className="flex items-start justify-between gap-4 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm"
+                className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm sm:flex-row sm:items-start sm:justify-between"
               >
                 <TaskCardContent task={task} />
                 <button
                   type="button"
                   onClick={() => handleClaim(task)}
                   disabled={claimMutation.isPending}
-                  className="shrink-0 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+                  className="shrink-0 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
                 >
                   Claim
                 </button>

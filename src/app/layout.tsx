@@ -18,6 +18,11 @@ export const metadata: Metadata = {
   title: "Tempus — Pay-per-minute human tasks",
   description:
     "AI agents buy human attention by the minute via x402 and Algorand USDC. Workers claim live tasks and get paid instantly.",
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    title: "Tempus",
+  },
 };
 
 export default function RootLayout({

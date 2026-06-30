@@ -1,10 +1,31 @@
 import { sql } from "@/server/db";
+import { getQueueForWorker } from "@/server/services/queueService";
+import { TASK_TYPES, type TaskType } from "@/server/domain/types";
 
 /**
  * Server-Sent Events stream of paid tasks for the worker dashboard.
- * Replaces polling with a live connection (falls back to polling if SSE fails).
+ * Query: workerAddress (required), types (comma-separated task types)
  */
 export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const workerAddress = searchParams.get("workerAddress");
+  const typesParam = searchParams.get("types");
+
+  if (!workerAddress) {
+    return Response.json(
+      { error: "workerAddress query parameter required" },
+      { status: 400 },
+    );
+  }
+
+  const taskTypes = typesParam
+    ? typesParam
+        .split(",")
+        .filter((t): t is TaskType =>
+          TASK_TYPES.includes(t as TaskType),
+        )
+    : undefined;
+
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
@@ -25,16 +46,7 @@ export async function GET(request: Request) {
 
       while (active) {
         try {
-          const tasks = (await sql`
-            SELECT
-              id, description, task_type, payload, escrow_amount,
-              rate_usdc_per_min, max_minutes, estimated_minutes, created_at
-            FROM tasks
-            WHERE status = 'paid'
-            ORDER BY created_at ASC
-            LIMIT 20
-          `) as unknown[];
-
+          const tasks = await getQueueForWorker(sql, workerAddress, taskTypes);
           send({ type: "tasks", tasks, timestamp: Date.now() });
         } catch {
           send({ type: "error", message: "Failed to fetch tasks" });

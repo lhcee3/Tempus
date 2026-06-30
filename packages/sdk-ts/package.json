@@ -1,0 +1,26 @@
+{
+  "name": "tempus",
+  "version": "0.1.0",
+  "description": "TypeScript SDK for Tempus agent API (x402 + Algorand USDC)",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "@trpc/client": "^11.18.0"
+  },
+  "devDependencies": {
+    "typescript": "^5"
+  },
+  "license": "MIT"
+}

@@ -109,6 +109,7 @@ describe("taskRouter", () => {
     expect(queueService.getQueueForWorker).toHaveBeenCalledWith(
       sql,
       WORKER_A,
+      undefined,
     );
   });
 });

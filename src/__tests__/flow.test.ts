@@ -42,6 +42,6 @@ describe("full agent → worker flow", () => {
 
     expect(completed.payoutTxId).toBe("FLOW_PAYOUT_TX");
     result = await api.task.getResult({ taskId: created.taskId });
-    expect(result.worker_answer).toBe("Tokyo");
+    expect(result.worker_answer).toBe('{"text":"Tokyo"}');
   });
 });

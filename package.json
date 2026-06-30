@@ -10,10 +10,13 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
+    "test:api": "node scripts/test-api.mjs",
+    "db:migrate": "node scripts/migrate.mjs",
     "db:schema": "echo 'Run src/server/db/schema.sql in the Neon SQL editor'"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",
+    "@perawallet/connect": "^1.5.2",
     "@tanstack/react-query": "^5.101.0",
     "@trpc/client": "^11.18.0",
     "@trpc/next": "^11.18.0",

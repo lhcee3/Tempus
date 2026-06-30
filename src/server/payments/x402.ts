@@ -14,6 +14,12 @@ export type PaymentRequiredDetails = {
   maxMinutes: number;
   escrowAmount: number;
   message: string;
+  surgeMultiplier?: number;
+  expiresAt?: string;
+  refundPolicy?: string;
+  minimumBillableSeconds?: number;
+  batchId?: string;
+  tasks?: Array<{ taskId: string; escrowAmount: number; description?: string }>;
 };
 
 /** Build HTTP 402 Payment Required response per x402-style agent commerce */

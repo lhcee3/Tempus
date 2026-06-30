@@ -1,18 +1,31 @@
 import { createTaskInputSchema } from "@/server/domain/types";
 import {
   build402Response,
-  buildPaymentInstructions,
   extractPaymentHeaders,
 } from "@/server/payments/x402";
+import {
+  getIdempotentResponse,
+  storeIdempotentResponse,
+} from "@/server/services/idempotency";
+import { checkRateLimit, clientIp } from "@/server/services/rateLimit";
 import { createTaskService } from "@/server/services/taskService";
+
+const IDEMPOTENCY_HEADER = "idempotency-key";
 
 /**
  * x402 Agent API — machine-native pay-per-minute endpoint.
- *
- * POST without payment headers → 402 Payment Required + taskId
- * POST with X-Payment-Tx-Id + X-Task-Id → verify payment → 200
  */
 export async function POST(request: Request) {
+  const idempotencyKey = request.headers.get(IDEMPOTENCY_HEADER);
+  const { taskId: headerTaskId, txId } = extractPaymentHeaders(request);
+
+  if (!headerTaskId && !idempotencyKey) {
+    return Response.json(
+      { error: "Idempotency-Key header is required" },
+      { status: 400 },
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -28,12 +41,33 @@ export async function POST(request: Request) {
     );
   }
 
-  const { taskId: headerTaskId, txId } = extractPaymentHeaders(request);
-  const service = createTaskService(
-    (await import("@/server/db")).sql,
-  );
+  const { sql } = await import("@/server/db");
+  const service = createTaskService(sql);
 
-  // Payment retry path
+  if (!headerTaskId) {
+    const ip = clientIp(request);
+    const rate = await checkRateLimit(sql, "task:create:ip", ip);
+    if (!rate.allowed) {
+      return Response.json(
+        {
+          error: "rate_limit_exceeded",
+          retryAfterSeconds: rate.retryAfterSeconds,
+        },
+        { status: 429 },
+      );
+    }
+  }
+
+  if (idempotencyKey && !headerTaskId) {
+    const cached = await getIdempotentResponse<Record<string, unknown>>(
+      sql,
+      idempotencyKey,
+    );
+    if (cached) {
+      return build402Response(cached as Parameters<typeof build402Response>[0]);
+    }
+  }
+
   if (headerTaskId && txId) {
     try {
       const result = await service.verifyPayment(headerTaskId, txId);
@@ -42,6 +76,8 @@ export async function POST(request: Request) {
         status: result.status,
         taskId: headerTaskId,
         task,
+        refunded: task.refunded ?? false,
+        refundAmount: task.refund_amount,
         message: "Payment verified. Task is live in the worker queue.",
       });
     } catch (error) {
@@ -50,7 +86,6 @@ export async function POST(request: Request) {
     }
   }
 
-  // Create task → request payment
   try {
     const created = await service.createTask(parsed.data);
     const paymentDetails = {
@@ -64,13 +99,27 @@ export async function POST(request: Request) {
       rateUsdcPerMin: created.ratePerMin,
       maxMinutes: created.maxMinutes,
       escrowAmount: created.escrowAmount,
+      surgeMultiplier: created.surgeMultiplier,
+      expiresAt: created.expiresAt,
+      refundPolicy: created.refundPolicy,
+      minimumBillableSeconds: 15,
       message: `Pay up to ${created.maxMinutes} min @ $${created.ratePerMin}/min`,
     };
+
+    if (idempotencyKey) {
+      await storeIdempotentResponse(
+        sql,
+        idempotencyKey,
+        created.taskId,
+        paymentDetails,
+      );
+    }
 
     return build402Response(paymentDetails);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Create failed";
-    return Response.json({ error: message }, { status: 500 });
+    const status = message.includes("content policy") ? 422 : 500;
+    return Response.json({ error: message }, { status });
   }
 }
 
@@ -86,16 +135,15 @@ export async function GET(request: Request) {
   }
 
   try {
-    const service = createTaskService(
-      (await import("@/server/db")).sql,
-    );
+    const service = createTaskService((await import("@/server/db")).sql);
     const task = await service.getResult(taskId);
-    return Response.json({ task });
+    return Response.json({
+      task,
+      refunded: task.refunded ?? false,
+      refundAmount: task.refund_amount,
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Not found";
     return Response.json({ error: message }, { status: 404 });
   }
 }
-
-// Re-export for agent SDK docs
-export { buildPaymentInstructions };

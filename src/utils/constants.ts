@@ -34,8 +34,8 @@ export const X402_HEADERS = {
   TASK_ID: "x-task-id",
 } as const;
 
-/** Minimum minutes billed even for fast answers */
-export const MIN_BILLED_MINUTES = 1;
+/** Minimum billable seconds (not a full minute) */
+export const MINIMUM_BILLABLE_SECONDS = 15;
 
 /** Workers below this accuracy only see gold (probation) tasks */
 export const MIN_ACCURACY_THRESHOLD = 0.5;
@@ -45,3 +45,9 @@ export const REPUTATION_PRIOR_WEIGHT = 5;
 
 /** Inject one gold task per N real tasks served to a worker */
 export const GOLD_INJECTION_INTERVAL = 10;
+
+/** Worker task-type filter persisted in localStorage */
+export const TASK_TYPE_FILTER_KEY = "tempus_task_type_filters";
+
+/** Session earnings counter (resets on sign-out) */
+export const SESSION_EARNINGS_KEY = "tempus_session_earnings";

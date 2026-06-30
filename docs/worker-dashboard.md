@@ -6,13 +6,15 @@ The dashboard at `/dashboard` is where humans earn USDC by completing agent-paid
 
 ```mermaid
 sequenceDiagram
-  participant W as Worker browser
+  participant W as Worker (Pera app)
   participant Dash as /dashboard
+  participant API as tRPC worker.* / task.*
   participant SSE as /api/sse/tasks
-  participant API as tRPC task.*
   participant Chain as Algorand
 
-  W->>Dash: Paste Algorand address
+  W->>Dash: Connect Pera Wallet (scan QR on desktop)
+  Dash->>W: Sign ownership message in Pera
+  Dash->>API: worker.verify (signature check)
   Dash->>SSE: Open EventSource (live queue)
   SSE-->>Dash: Stream paid tasks every 2s
 
@@ -29,11 +31,34 @@ sequenceDiagram
 
 ## Setup (one time)
 
-1. Open `/dashboard`
-2. Paste your **58-character Algorand address**
-3. Address saved in `localStorage` — no server account
+### Recommended: Pera Wallet
+
+1. Install [Pera Wallet](https://perawallet.app/) on your phone
+2. Open `/dashboard` on desktop or mobile
+3. Click **Connect Pera Wallet**
+   - On desktop: scan the QR code with the Pera app
+   - On mobile: Pera opens directly
+4. Approve the **ownership signature** — proves you control the payout address
+5. You are signed in; address is saved in `localStorage`
+
+The app uses `NEXT_PUBLIC_ALGORAND_NETWORK` (`TESTNET` or `MAINNET`) — your Pera wallet must be on the same network.
+
+### Fallback: manual address
+
+Paste your **58-character Algorand address** without signing. You can claim tasks, but the dashboard shows you as unverified (no Pera badge).
 
 Fund your wallet on the same network as the app (`TESTNET` or `MAINNET`).
+
+## Pera Wallet sign-in details
+
+| Step | What happens |
+|------|----------------|
+| Connect | `@perawallet/connect` opens modal / QR |
+| Sign | Message: `Tempus worker login` + address + timestamp |
+| Verify | Server checks Ed25519 signature via `worker.verify` |
+| Session | Address + verified flag stored locally |
+
+Signatures expire after **5 minutes** — reconnect if verification fails.
 
 ## Live queue (SSE)
 
@@ -93,9 +118,10 @@ The `workers` table tracks:
 
 - `tasks_completed`
 - `total_earned`
-- `reputation_score` (future: agent ratings)
+- `accuracy_score` (gold task spot checks)
+- `signature_verified` (Pera Wallet ownership proof)
 
-No login required — keyed by wallet address.
+No password login — keyed by wallet address.
 
 ## Troubleshooting
 

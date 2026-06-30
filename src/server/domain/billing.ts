@@ -1,6 +1,7 @@
 import {
   DEFAULT_ESTIMATED_MINUTES,
   DEFAULT_MAX_MINUTES,
+  MINIMUM_BILLABLE_SECONDS,
   RATE_USDC_PER_MIN,
 } from "@/utils/constants";
 
@@ -12,15 +13,37 @@ export function computeEscrowAmount(
   return roundUsdc(maxMinutes * ratePerMin);
 }
 
-/** Billable minutes from elapsed wall time since claim */
-export function computeBilledMinutes(
+/** Billable seconds from elapsed time (min 15s default, cap at maxMinutes) */
+export function computeBilledSeconds(
   startedAt: Date,
   completedAt: Date,
   maxMinutes: number,
 ): number {
   const elapsedMs = completedAt.getTime() - startedAt.getTime();
-  const elapsedMinutes = Math.max(1, Math.ceil(elapsedMs / 60_000));
-  return Math.min(elapsedMinutes, maxMinutes);
+  const elapsedSeconds = Math.max(
+    MINIMUM_BILLABLE_SECONDS,
+    Math.ceil(elapsedMs / 1000),
+  );
+  const maxSeconds = maxMinutes * 60;
+  return Math.min(elapsedSeconds, maxSeconds);
+}
+
+/** @deprecated Use computeBilledSeconds — kept for display compatibility */
+export function computeBilledMinutes(
+  startedAt: Date,
+  completedAt: Date,
+  maxMinutes: number,
+): number {
+  const seconds = computeBilledSeconds(startedAt, completedAt, maxMinutes);
+  return Math.round((seconds / 60) * 100) / 100;
+}
+
+export function computeFinalAmountFromSeconds(
+  billedSeconds: number,
+  ratePerMin: number = RATE_USDC_PER_MIN,
+): number {
+  const ratePerSecond = ratePerMin / 60;
+  return roundUsdc(billedSeconds * ratePerSecond);
 }
 
 export function computeFinalAmount(

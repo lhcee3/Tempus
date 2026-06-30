@@ -1,7 +1,12 @@
+import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { algorandAddressSchema } from "@/server/domain/types";
+import {
+  algorandAddressSchema,
+  createTaskInputSchema,
+  taskTypeSchema,
+} from "@/server/domain/types";
 import { publicProcedure, router } from "@/server/api/trpc";
-import { createTaskInputSchema } from "@/server/domain/types";
+import { checkRateLimit } from "@/server/services/rateLimit";
 import { createTaskService } from "@/server/services/taskService";
 
 export type { TaskRow } from "@/server/domain/types";
@@ -34,10 +39,14 @@ export const taskRouter = router({
     .input(
       z.object({
         workerAddress: algorandAddressSchema,
+        taskTypes: z.array(taskTypeSchema).optional(),
       }),
     )
     .query(async ({ ctx, input }) => {
-      return createTaskService(ctx.sql).getPaidTasks(input.workerAddress);
+      return createTaskService(ctx.sql).getPaidTasks(
+        input.workerAddress,
+        input.taskTypes,
+      );
     }),
 
   claim: publicProcedure
@@ -48,6 +57,17 @@ export const taskRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      const rate = await checkRateLimit(
+        ctx.sql,
+        "task:claim:wallet",
+        input.workerAddress,
+      );
+      if (!rate.allowed) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: `Rate limit exceeded — retry in ${rate.retryAfterSeconds}s`,
+        });
+      }
       return createTaskService(ctx.sql).claimTask(
         input.taskId,
         input.workerAddress,
@@ -59,10 +79,21 @@ export const taskRouter = router({
       z.object({
         taskId: z.string().uuid(),
         workerAddress: algorandAddressSchema,
-        answer: z.string().min(1),
+        answer: z.union([z.string().min(1), z.record(z.string(), z.unknown())]),
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      const rate = await checkRateLimit(
+        ctx.sql,
+        "task:submit:wallet",
+        input.workerAddress,
+      );
+      if (!rate.allowed) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: `Rate limit exceeded — retry in ${rate.retryAfterSeconds}s`,
+        });
+      }
       return createTaskService(ctx.sql).submitAnswer(
         input.taskId,
         input.workerAddress,

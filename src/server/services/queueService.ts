@@ -70,6 +70,7 @@ export type QueueTask = {
 export async function getQueueForWorker(
   sql: Sql,
   workerAddress: string,
+  taskTypes?: string[],
 ): Promise<QueueTask[]> {
   const worker = await ensureWorker(sql, workerAddress);
   const probation = isProbationOnly(worker);
@@ -98,7 +99,12 @@ export async function getQueueForWorker(
     LIMIT 20
   `) as QueueTask[];
 
-  const tasks = real.map(parsePayload);
+  const filtered =
+    taskTypes && taskTypes.length > 0
+      ? real.filter((t) => taskTypes.includes(t.task_type))
+      : real;
+
+  const tasks = filtered.map(parsePayload);
 
   if (await shouldInjectGold(sql, workerAddress)) {
     const goldId = await createGoldTask(sql);

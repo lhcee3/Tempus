@@ -3,7 +3,9 @@ import { TRPCError } from "@trpc/server";
 import { computeConsensus } from "@/server/domain/consensus";
 import {
   computeBilledMinutes,
+  computeBilledSeconds,
   computeFinalAmount,
+  computeFinalAmountFromSeconds,
   computeRefundAmount,
   resolveBillingDefaults,
 } from "@/server/domain/billing";
@@ -21,6 +23,17 @@ import {
   sendOrEnqueue,
 } from "@/server/services/payoutOutbox";
 import { getQueueForWorker } from "@/server/services/queueService";
+import { displayAnswer, parseAndValidateAnswer } from "@/server/domain/answerSchemas";
+import {
+  flagPayerIsWorker,
+  flagWalletCluster,
+} from "@/server/services/collusion";
+import {
+  moderateTaskContent,
+  recordModerationRejection,
+} from "@/server/services/moderation";
+import { recordPickupEvent } from "@/server/services/metrics";
+import { getSurgeMultiplier } from "@/server/services/pricing";
 import { sendTaskWebhook } from "@/server/services/webhook";
 import {
   canClaimPaidTasks,
@@ -55,10 +68,34 @@ function perWorkerEscrowCap(task: TaskRow): number {
 export class TaskService {
   constructor(private sql: Sql) {}
 
-  async createTask(input: CreateTaskInput) {
+  async createTask(input: CreateTaskInput, batchId?: string) {
+    const moderation = moderateTaskContent({
+      description: input.description,
+      imageUrl: input.payload?.imageUrl,
+    });
+    if (!moderation.allowed) {
+      await recordModerationRejection(
+        this.sql,
+        moderation.reason,
+        input.payerAddress,
+      );
+      throw new TRPCError({
+        code: "UNPROCESSABLE_CONTENT",
+        message: moderation.reason,
+      });
+    }
+
     const taskId = crypto.randomUUID();
     const billing = resolveBillingDefaults(input);
+    const surge = await getSurgeMultiplier(this.sql);
+    const effectiveRate =
+      Math.round(billing.ratePerMin * surge * 1_000_000) / 1_000_000;
+    const escrowAmount =
+      Math.round(
+        billing.perWorkerEscrow * billing.consensusRequired * surge * 1_000_000,
+      ) / 1_000_000;
     const payload = input.payload as TaskPayload;
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 
     try {
       await this.sql`
@@ -66,7 +103,7 @@ export class TaskService {
           id, description, task_type, payload, status, payment_note,
           escrow_amount, rate_usdc_per_min, estimated_minutes, max_minutes,
           payer_address, callback_url, expires_at,
-          consensus_required, review_window_seconds
+          consensus_required, review_window_seconds, batch_id
         )
         VALUES (
           ${taskId},
@@ -75,20 +112,22 @@ export class TaskService {
           ${JSON.stringify(payload)}::jsonb,
           'pending_payment',
           ${taskId},
-          ${billing.escrowAmount},
-          ${billing.ratePerMin},
+          ${escrowAmount},
+          ${effectiveRate},
           ${billing.estimatedMinutes},
           ${billing.maxMinutes},
           ${input.payerAddress ?? null},
           ${input.callbackUrl ?? null},
-          NOW() + interval '10 minutes',
+          ${expiresAt},
           ${billing.consensusRequired},
-          ${input.reviewWindowSeconds ?? 0}
+          ${input.reviewWindowSeconds ?? 0},
+          ${batchId ?? null}
         )
       `;
       await logEvent(this.sql, taskId, null, "pending_payment", {
         taskType: input.taskType,
-        escrowAmount: billing.escrowAmount,
+        escrowAmount,
+        surgeMultiplier: surge,
         consensusRequired: billing.consensusRequired,
       });
     } catch {
@@ -101,11 +140,17 @@ export class TaskService {
     return {
       taskId,
       ...billing,
+      escrowAmount,
+      ratePerMin: effectiveRate,
+      surgeMultiplier: surge,
       note: taskId,
       platformAddress: env.PLATFORM_ADDRESS,
       network: env.ALGORAND_NETWORK,
       usdcAssetId: algorand.getUsdcAssetId(),
       reviewWindowSeconds: input.reviewWindowSeconds ?? 0,
+      expiresAt,
+      refundPolicy:
+        "Full escrow refunded to payerAddress if no worker claims before expiresAt",
     };
   }
 
@@ -173,8 +218,8 @@ export class TaskService {
     };
   }
 
-  async getPaidTasks(workerAddress: string) {
-    const tasks = await getQueueForWorker(this.sql, workerAddress);
+  async getPaidTasks(workerAddress: string, taskTypes?: string[]) {
+    const tasks = await getQueueForWorker(this.sql, workerAddress, taskTypes);
     return tasks.map((t) => ({
       ...t,
       maxEarnings: t.escrow_amount / Math.max(1, t.consensus_required ?? 1),
@@ -187,6 +232,8 @@ export class TaskService {
     if (task.is_gold) {
       return this.claimGoldTask(task, workerAddress);
     }
+
+    await this.requireVerifiedWorker(workerAddress);
 
     const eligibility = await canClaimPaidTasks(this.sql, workerAddress);
     if (!eligibility.allowed) {
@@ -233,6 +280,18 @@ export class TaskService {
     `;
 
     await logEvent(this.sql, taskId, "paid", "claimed", { workerAddress });
+
+    if (task.payer_address) {
+      await flagPayerIsWorker(
+        this.sql,
+        taskId,
+        task.payer_address,
+        workerAddress,
+      );
+      await flagWalletCluster(this.sql, task.payer_address, workerAddress);
+    }
+
+    await recordPickupEvent(this.sql, taskId, task.created_at);
 
     return {
       success: true as const,
@@ -314,18 +373,28 @@ export class TaskService {
     return { success: true as const, slot: row.claims_count };
   }
 
-  async submitAnswer(taskId: string, workerAddress: string, answer: string) {
+  async submitAnswer(taskId: string, workerAddress: string, answer: unknown) {
     const task = await this.getTaskOrThrow(taskId);
 
+    const validated = parseAndValidateAnswer(task.task_type, answer);
+    if (!validated.ok) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `Invalid answer: ${validated.error}`,
+      });
+    }
+
+    const storedAnswer = validated.stored;
+
     if (task.is_gold) {
-      return this.submitGoldAnswer(task, workerAddress, answer);
+      return this.submitGoldAnswer(task, workerAddress, storedAnswer);
     }
 
     if (task.consensus_required > 1) {
-      return this.submitConsensusAnswer(task, workerAddress, answer);
+      return this.submitConsensusAnswer(task, workerAddress, storedAnswer);
     }
 
-    return this.submitSingleAnswer(task, workerAddress, answer);
+    return this.submitSingleAnswer(task, workerAddress, storedAnswer);
   }
 
   private async submitGoldAnswer(
@@ -448,13 +517,14 @@ export class TaskService {
   ) {
     const startedAt = new Date(task.started_at ?? task.claimed_at ?? Date.now());
     const completedAt = new Date();
-    const billedMinutes = computeBilledMinutes(
+    const billedSeconds = computeBilledSeconds(
       startedAt,
       completedAt,
       task.max_minutes,
     );
-    let finalAmount = computeFinalAmount(
-      billedMinutes,
+    const billedMinutes = Math.round((billedSeconds / 60) * 100) / 100;
+    let finalAmount = computeFinalAmountFromSeconds(
+      billedSeconds,
       task.rate_usdc_per_min,
     );
     const cap = perWorkerEscrowCap(task);
@@ -555,10 +625,10 @@ export class TaskService {
       reviewWindow === 0 &&
       task.consensus_required === 1
     ) {
-      void sendTaskWebhook(task.callback_url, {
+      void sendTaskWebhook(this.sql, task.callback_url, {
         taskId: task.id,
         status: "completed",
-        answer,
+        answer: displayAnswer(answer, task.task_type),
         billedMinutes,
         finalAmount,
         refundAmount,
@@ -610,7 +680,7 @@ export class TaskService {
       `;
 
       if (task.callback_url) {
-        void sendTaskWebhook(task.callback_url, {
+        void sendTaskWebhook(this.sql, task.callback_url, {
           taskId: task.id,
           status: "completed",
           answer: result.majorityAnswer,
@@ -619,7 +689,7 @@ export class TaskService {
           refundAmount: 0,
           completedAt: new Date().toISOString(),
           consensus: true,
-        } as Parameters<typeof sendTaskWebhook>[1] & { consensus?: boolean });
+        } as Parameters<typeof sendTaskWebhook>[2] & { consensus?: boolean });
       }
     } else {
       await this.sql`
@@ -632,7 +702,7 @@ export class TaskService {
       `;
 
       if (task.callback_url) {
-        void sendTaskWebhook(task.callback_url, {
+        void sendTaskWebhook(this.sql, task.callback_url, {
           taskId: task.id,
           status: "completed",
           answer: JSON.stringify(result.submissions),
@@ -641,8 +711,82 @@ export class TaskService {
           refundAmount: 0,
           completedAt: new Date().toISOString(),
           consensus: false,
-        } as Parameters<typeof sendTaskWebhook>[1] & { consensus?: boolean });
+        } as Parameters<typeof sendTaskWebhook>[2] & { consensus?: boolean });
       }
+    }
+  }
+
+  async verifyBatchPayment(batchId: string, txId: string) {
+    const tasks = (await this.sql`
+      SELECT id, escrow_amount, status FROM tasks
+      WHERE batch_id = ${batchId} AND status = 'pending_payment'
+    `) as { id: string; escrow_amount: number; status: string }[];
+
+    if (tasks.length === 0) {
+      throw new TRPCError({
+        code: "NOT_FOUND",
+        message: "No pending tasks for batch",
+      });
+    }
+
+    const totalEscrow = tasks.reduce((sum, t) => sum + t.escrow_amount, 0);
+    const isValid = await algorand.verifyPayment(txId, batchId, totalEscrow);
+    if (!isValid) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: "Batch payment verification failed",
+      });
+    }
+
+    for (const task of tasks) {
+      await this.sql`
+        UPDATE tasks
+        SET status = 'paid', payment_tx_id = ${txId}
+        WHERE id = ${task.id} AND status = 'pending_payment'
+      `;
+      await logEvent(this.sql, task.id, "pending_payment", "paid", {
+        txId,
+        batchId,
+      });
+    }
+
+    return { status: "paid" as const, batchId, taskIds: tasks.map((t) => t.id) };
+  }
+
+  async waitForTerminalState(taskId: string, timeoutMs: number) {
+    const deadline = Date.now() + timeoutMs;
+    const terminal = new Set([
+      "completed",
+      "expired",
+      "refunded",
+      "disputed",
+    ]);
+
+    while (Date.now() < deadline) {
+      const task = await this.getResult(taskId);
+      if (terminal.has(task.status)) {
+        return task;
+      }
+      await new Promise((r) => setTimeout(r, 2_000));
+    }
+
+    throw new TRPCError({
+      code: "TIMEOUT",
+      message: "Task did not reach terminal state before timeout",
+    });
+  }
+
+  private async requireVerifiedWorker(workerAddress: string) {
+    const rows = (await this.sql`
+      SELECT signature_verified FROM workers WHERE address = ${workerAddress}
+    `) as { signature_verified: boolean }[];
+
+    if (!rows[0]?.signature_verified) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message:
+          "Connect Pera Wallet and verify ownership before claiming paid tasks",
+      });
     }
   }
 

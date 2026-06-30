@@ -58,6 +58,7 @@ export function createMockDb() {
     probation: boolean;
     tasks_completed: number;
     total_earned: number;
+    signature_verified: boolean;
   }>();
 
   function sql(
@@ -84,6 +85,11 @@ export function createMockDb() {
 
     if (query.includes("insert into task_events")) return Promise.resolve([]);
     if (query.includes("insert into payout_outbox")) return Promise.resolve([{ id: "outbox-1" }]);
+    if (query.includes("insert into pickup_events")) return Promise.resolve([]);
+    if (query.includes("insert into abuse_flags")) return Promise.resolve([]);
+    if (query.includes("insert into rate_limit_buckets")) return Promise.resolve([]);
+    if (query.includes("update rate_limit_buckets")) return Promise.resolve([]);
+    if (query.includes("from rate_limit_buckets")) return Promise.resolve([]);
     if (query.includes("insert into workers")) {
       const address = values[0] as string;
       if (!workers.has(address)) {
@@ -95,6 +101,7 @@ export function createMockDb() {
           probation: false,
           tasks_completed: 0,
           total_earned: 0,
+          signature_verified: true,
         });
       }
       return Promise.resolve([]);
@@ -147,6 +154,10 @@ export function createMockDb() {
       return Promise.resolve([]);
     }
 
+    if (query.includes("select") && query.includes("signature_verified")) {
+      return Promise.resolve([{ signature_verified: true }]);
+    }
+
     if (query.includes("from workers where address")) {
       const address = values[0] as string;
       if (!workers.has(address)) {
@@ -158,9 +169,14 @@ export function createMockDb() {
           probation: false,
           tasks_completed: 0,
           total_earned: 0,
+          signature_verified: true,
         });
       }
-      return Promise.resolve([workers.get(address)]);
+      const worker = workers.get(address)!;
+      if (query.includes("signature_verified")) {
+        return Promise.resolve([{ signature_verified: worker.signature_verified }]);
+      }
+      return Promise.resolve([worker]);
     }
 
     if (query.includes("update workers")) {
