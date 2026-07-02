@@ -44,10 +44,10 @@ export function TaskTypeFilter({ selected, onChange }: Props) {
             key={type}
             type="button"
             onClick={() => toggle(type)}
-            className={`rounded-full border px-3 py-1 text-xs font-medium ${
+            className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
               active
-                ? "border-zinc-900 bg-zinc-900 text-white"
-                : "border-zinc-300 bg-white text-zinc-400"
+                ? "border-[var(--accent)] bg-[var(--accent)] text-black"
+                : "border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)]/50 hover:text-[var(--text)]"
             }`}
           >
             {type}

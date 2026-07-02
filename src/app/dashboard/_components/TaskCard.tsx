@@ -1,6 +1,7 @@
 "use client";
 
 import type { TaskPayload, TaskType } from "@/server/domain/types";
+import { Badge } from "@/components/ui/Badge";
 
 type PaidTask = {
   id: string;
@@ -24,18 +25,16 @@ export function TaskCardContent({ task }: { task: PaidTask }) {
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
-        <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium uppercase text-zinc-600">
-          {task.task_type.replace("_", " ")}
-        </span>
-        <span className="text-xs text-zinc-500">
+        <Badge>{task.task_type.replace("_", " ")}</Badge>
+        <span className="text-xs text-[var(--text-muted)]">
           up to ${(task.maxEarnings ?? task.escrow_amount).toFixed(2)} USDC
         </span>
       </div>
 
-      <p className="text-sm text-zinc-900">{task.description}</p>
+      <p className="text-sm text-[var(--text)]">{task.description}</p>
 
       {payload.context && (
-        <p className="text-xs text-zinc-500">{payload.context}</p>
+        <p className="text-xs text-[var(--text-muted)]">{payload.context}</p>
       )}
 
       {payload.imageUrl && (
@@ -43,7 +42,7 @@ export function TaskCardContent({ task }: { task: PaidTask }) {
         <img
           src={payload.imageUrl}
           alt="Task reference"
-          className="max-h-48 rounded-lg border border-zinc-200 object-contain"
+          className="max-h-48 rounded-lg border border-[var(--border)] object-contain"
         />
       )}
 
@@ -52,7 +51,7 @@ export function TaskCardContent({ task }: { task: PaidTask }) {
           {payload.options.map((opt) => (
             <span
               key={opt}
-              className="rounded-md border border-zinc-200 px-2 py-0.5 text-xs text-zinc-600"
+              className="rounded-md border border-[var(--border)] px-2 py-0.5 text-xs text-[var(--text-muted)]"
             >
               {opt}
             </span>
@@ -60,7 +59,7 @@ export function TaskCardContent({ task }: { task: PaidTask }) {
         </div>
       )}
 
-      <p className="text-xs text-zinc-400">
+      <p className="text-xs text-[var(--text-faint)]">
         ${task.rate_usdc_per_min.toFixed(2)}/min · max {task.max_minutes} min
       </p>
     </div>

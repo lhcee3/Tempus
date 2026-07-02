@@ -19,8 +19,12 @@ import {
 import { useTaskStream } from "@/app/dashboard/_components/useTaskStream";
 import { WorkerAuth } from "@/app/dashboard/_components/WorkerAuth";
 import { WORKER_ADDRESS_KEY, WORKER_VERIFIED_KEY } from "@/utils/peraWallet";
+import { useToast } from "@/components/ui/Toast";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
 
 export default function DashboardPage() {
+  const { toast } = useToast();
   const [workerAddress, setWorkerAddress] = useState(
     () => (typeof window !== "undefined" ? localStorage.getItem(WORKER_ADDRESS_KEY) ?? "" : ""),
   );
@@ -41,8 +45,6 @@ export default function DashboardPage() {
   const [claimedTask, setClaimedTask] = useState<PaidTask | null>(null);
   const [answer, setAnswer] = useState("");
   const [selectedOption, setSelectedOption] = useState("");
-  const [successMessage, setSuccessMessage] = useState("");
-  const [errorMessage, setErrorMessage] = useState("");
 
   const utils = trpc.useUtils();
   const enabledTypes = taskTypes.length > 0 ? taskTypes : undefined;
@@ -75,9 +77,8 @@ export default function DashboardPage() {
   const claimMutation = trpc.task.claim.useMutation({
     onSuccess: () => {
       void utils.task.getPaid.invalidate();
-      setErrorMessage("");
     },
-    onError: (error) => setErrorMessage(error.message),
+    onError: (error) => toast(error.message, "error"),
   });
 
   const submitMutation = trpc.task.submit.useMutation({
@@ -99,8 +100,9 @@ export default function DashboardPage() {
         localStorage.setItem(SESSION_EARNINGS_KEY, String(next));
       }
 
-      setSuccessMessage(
+      toast(
         `Paid $${earned.toFixed(2)} USDC for ${billed} min${txPart}${goldPart}`,
+        "success",
       );
       setClaimedTask(null);
       setAnswer("");
@@ -108,7 +110,7 @@ export default function DashboardPage() {
       void utils.task.getPaid.invalidate();
       void utils.worker.profile.invalidate();
     },
-    onError: (error) => setErrorMessage(error.message),
+    onError: (error) => toast(error.message, "error"),
   });
 
   useEffect(() => {
@@ -118,8 +120,6 @@ export default function DashboardPage() {
   }, []);
 
   function handleClaim(task: PaidTask) {
-    setSuccessMessage("");
-    setErrorMessage("");
     claimMutation.mutate(
       { taskId: task.id, workerAddress },
       { onSuccess: () => setClaimedTask(task) },
@@ -174,14 +174,21 @@ export default function DashboardPage() {
     <div className="mx-auto min-h-screen max-w-3xl p-4 sm:p-8">
       <header className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-zinc-900">Live queue</h1>
-          <p className="mt-1 font-mono text-xs text-zinc-500">{workerAddress}</p>
-          <div className="mt-1 flex flex-wrap gap-2 text-xs text-zinc-400">
-            <span>{stream.connected ? "● Live (SSE)" : "○ Polling every 3s"}</span>
+          <h1 className="text-2xl font-semibold text-[var(--text)]">Live queue</h1>
+          <p className="mt-1 font-mono text-xs text-[var(--text-muted)]">{workerAddress}</p>
+          <div className="mt-1 flex flex-wrap gap-2 text-xs text-[var(--text-faint)]">
+            <span className="flex items-center gap-1">
+              {stream.connected ? (
+                <>
+                  <span className="h-2 w-2 rounded-full bg-[var(--accent-2)]" />
+                  Live (SSE)
+                </>
+              ) : (
+                "○ Polling every 3s"
+              )}
+            </span>
             {verified && (
-              <span className="rounded bg-green-100 px-1.5 text-green-700">
-                Pera verified
-              </span>
+              <Badge variant="success">Pera verified</Badge>
             )}
             {workerProfile.data && (
               <span>
@@ -189,26 +196,26 @@ export default function DashboardPage() {
               </span>
             )}
             {priceQuote.data && (
-              <span className="rounded bg-blue-50 px-1.5 text-blue-700">
+              <Badge variant="accent">
                 Surge {priceQuote.data.surgeMultiplier}× · $
                 {priceQuote.data.effectiveRateUsdcPerMin}/min
-              </span>
+              </Badge>
             )}
           </div>
         </div>
         <div className="flex flex-col items-end gap-1">
-          <p className="font-mono text-sm font-semibold text-green-700">
+          <p className="font-mono text-sm font-semibold text-[var(--accent-2)]">
             Session: ${sessionEarnings.toFixed(2)} USDC
           </p>
           <div className="flex gap-3">
             <button
               type="button"
               onClick={handleDisconnect}
-              className="text-sm text-zinc-500 hover:text-zinc-700"
+              className="text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
             >
               Sign out
             </button>
-            <Link href="/" className="text-sm text-zinc-500 hover:text-zinc-700">
+            <Link href="/" className="text-sm text-[var(--text-muted)] hover:text-[var(--text)]">
               Home
             </Link>
           </div>
@@ -216,28 +223,16 @@ export default function DashboardPage() {
       </header>
 
       {stream.error && (
-        <p className="mb-4 text-xs text-amber-600">{stream.error}</p>
-      )}
-
-      {errorMessage && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {errorMessage}
-        </div>
-      )}
-
-      {successMessage && (
-        <div className="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
-          {successMessage}
-        </div>
+        <p className="mb-4 text-xs text-[var(--warning)]">{stream.error}</p>
       )}
 
       {claimedTask ? (
-        <section className="mb-8 rounded-xl border border-amber-200 bg-amber-50 p-6">
-          <h2 className="text-lg font-medium text-amber-900">Active task</h2>
+        <section className="mb-8 rounded-xl border border-[var(--warning)]/30 bg-[var(--warning)]/10 p-6">
+          <h2 className="text-lg font-medium text-[var(--warning)]">Active task</h2>
           <div className="mt-3">
             <TaskCardContent task={claimedTask} />
           </div>
-          <p className="mt-2 text-xs text-amber-700">
+          <p className="mt-2 text-xs text-[var(--warning)]">
             Timer started · submit within {CLAIM_TIMEOUT_MINUTES} min
           </p>
 
@@ -248,10 +243,10 @@ export default function DashboardPage() {
                   key={opt}
                   type="button"
                   onClick={() => setSelectedOption(opt)}
-                  className={`rounded-lg border px-3 py-2 text-sm ${
+                  className={`rounded-lg border px-3 py-2 text-sm transition-colors ${
                     selectedOption === opt
-                      ? "border-amber-600 bg-amber-600 text-white"
-                      : "border-amber-300 bg-white text-amber-900"
+                      ? "border-[var(--accent)] bg-[var(--accent)] text-black"
+                      : "border-[var(--border)] text-[var(--text)] hover:border-[var(--accent)]/50"
                   }`}
                 >
                   {opt}
@@ -264,32 +259,30 @@ export default function DashboardPage() {
               onChange={(e) => setAnswer(e.target.value)}
               placeholder="Your answer..."
               rows={4}
-              className="mt-4 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm"
+              className="mt-4 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--text)] placeholder-[var(--text-faint)]"
             />
           )}
 
-          <button
-            type="button"
+          <Button
             onClick={handleSubmit}
-            disabled={
-              submitMutation.isPending || (!selectedOption && !answer.trim())
-            }
-            className="mt-3 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-500 disabled:opacity-50"
+            disabled={submitMutation.isPending || (!selectedOption && !answer.trim())}
+            loading={submitMutation.isPending}
+            className="mt-3"
           >
             {submitMutation.isPending ? "Submitting…" : "Submit & get paid"}
-          </button>
+          </Button>
         </section>
       ) : (
         <section>
-          <h2 className="mb-2 text-lg font-medium text-zinc-800">Open tasks</h2>
+          <h2 className="mb-2 text-lg font-medium text-[var(--text)]">Open tasks</h2>
           <TaskTypeFilter selected={taskTypes} onChange={setTaskTypes} />
 
           {!stream.connected && paidTasksQuery.isLoading && (
-            <p className="text-sm text-zinc-500">Loading…</p>
+            <p className="text-sm text-[var(--text-muted)]">Loading…</p>
           )}
 
           {tasks.length === 0 && (
-            <p className="rounded-lg border border-dashed border-zinc-300 px-4 py-8 text-center text-sm text-zinc-500">
+            <p className="rounded-lg border border-dashed border-[var(--border)] px-4 py-8 text-center text-sm text-[var(--text-muted)]">
               Waiting for paid tasks…
             </p>
           )}
@@ -298,17 +291,18 @@ export default function DashboardPage() {
             {tasks.map((task) => (
               <li
                 key={task.id}
-                className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm sm:flex-row sm:items-start sm:justify-between"
+                className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] p-4 sm:flex-row sm:items-start sm:justify-between"
               >
                 <TaskCardContent task={task} />
-                <button
-                  type="button"
+                <Button
                   onClick={() => handleClaim(task)}
                   disabled={claimMutation.isPending}
-                  className="shrink-0 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+                  loading={claimMutation.isPending}
+                  variant="primary"
+                  size="sm"
                 >
                   Claim
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
