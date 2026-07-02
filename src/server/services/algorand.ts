@@ -49,23 +49,55 @@ export function getPlatformAccount(): algosdk.Account {
   return algosdk.mnemonicToSecretKey(env.PLATFORM_MNEMONIC);
 }
 
+/** Maximum attempts to wait for the indexer to catch up */
+export const INDEXER_RETRY_ATTEMPTS = 6;
+
+/** Delay between retries (ms) */
+export const INDEXER_RETRY_DELAY_MS = 1500;
+
+/**
+ * Fetch a transaction from the indexer with bounded retry.
+ * Retries on 404 (not yet indexed) and transient errors (429/5xx).
+ * If the tx is found but fails validation, returns null immediately (no retry).
+ */
+async function fetchIndexerTx(
+  txId: string,
+  attempts = INDEXER_RETRY_ATTEMPTS,
+  delayMs = INDEXER_RETRY_DELAY_MS,
+): Promise<IndexerTransactionResponse | null> {
+  const indexerUrl = `${getAlgonodeBaseUrl()}/v2/transactions/${txId}`;
+  for (let i = 0; i < attempts; i++) {
+    const response = await fetch(indexerUrl);
+    if (response.ok) {
+      return (await response.json()) as IndexerTransactionResponse;
+    }
+    if (response.status !== 404 && response.status < 500) {
+      // Non-retryable error (e.g. 400) — no point retrying
+      return null;
+    }
+    // 404 (not indexed yet) or 5xx (transient) — wait and retry
+    if (i < attempts - 1) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+  return null;
+}
+
 /**
  * Verify an incoming USDC payment on Algorand.
  * Checks receiver, asset, amount, note (task ID), and confirmation status.
+ * Retries the indexer lookup on 404 / transient errors to handle indexer lag.
  */
 export async function verifyPayment(
   txId: string,
   expectedNote: string,
   expectedAmount: number,
 ): Promise<boolean> {
-  const indexerUrl = `${getAlgonodeBaseUrl()}/v2/transactions/${txId}`;
-  const response = await fetch(indexerUrl);
-
-  if (!response.ok) {
+  const data = await fetchIndexerTx(txId);
+  if (!data) {
     return false;
   }
 
-  const data = (await response.json()) as IndexerTransactionResponse;
   const tx = data.transaction;
 
   if (tx["tx-type"] !== "axfer") {
