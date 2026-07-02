@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { neon, UnsafeRawSql } from "@neondatabase/serverless";
+import { neon } from "@neondatabase/serverless";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsDir = path.join(__dirname, "..", "src/server/db/migrations");
@@ -40,12 +40,104 @@ if (files.length === 0) {
 
 const sql = neon(loadDatabaseUrl());
 
+function splitStatements(sqlText) {
+  const stmts = [];
+  let current = "";
+  let i = 0;
+  const len = sqlText.length;
+
+  while (i < len) {
+    // Skip line comments (-- ...)
+    if (sqlText[i] === "-" && i + 1 < len && sqlText[i + 1] === "-") {
+      current += "--";
+      i += 2;
+      while (i < len && sqlText[i] !== "\n") {
+        current += sqlText[i];
+        i++;
+      }
+      continue;
+    }
+
+    // Skip block comments (/* ... */)
+    if (sqlText[i] === "/" && i + 1 < len && sqlText[i + 1] === "*") {
+      current += "/*";
+      i += 2;
+      while (i + 1 < len) {
+        current += sqlText[i];
+        if (sqlText[i] === "*" && sqlText[i + 1] === "/") {
+          current += "/";
+          i += 2;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+
+    // Skip single-quoted strings ('...')
+    if (sqlText[i] === "'") {
+      current += "'";
+      i++;
+      while (i < len) {
+        if (sqlText[i] === "'") {
+          if (i + 1 < len && sqlText[i + 1] === "'") {
+            current += "''";
+            i += 2;
+            continue;
+          }
+          current += "'";
+          i++;
+          break;
+        }
+        current += sqlText[i];
+        i++;
+      }
+      continue;
+    }
+
+    // Skip dollar-quoting ($$...$$)
+    if (sqlText[i] === "$" && i + 1 < len && sqlText[i + 1] === "$") {
+      current += "$$";
+      i += 2;
+      while (i + 1 < len) {
+        current += sqlText[i];
+        if (sqlText[i] === "$" && sqlText[i + 1] === "$") {
+          current += "$";
+          i += 2;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+
+    // Split on semicolons
+    if (sqlText[i] === ";") {
+      const trimmed = current.trim();
+      if (trimmed) stmts.push(trimmed + ";");
+      current = "";
+      i++;
+      continue;
+    }
+
+    current += sqlText[i];
+    i++;
+  }
+
+  const trimmed = current.trim();
+  if (trimmed) stmts.push(trimmed);
+
+  return stmts;
+}
+
 for (const file of files) {
   const migration = fs.readFileSync(path.join(migrationsDir, file), "utf8");
   console.log(`Applying ${file}…`);
-  // Use UnsafeRawSql to run the full migration (handles multi-statement SQL with DO blocks)
-  await sql(new UnsafeRawSql(migration));
-  console.log(`✓ ${file}`);
+  const stmts = splitStatements(migration);
+  for (const stmt of stmts) {
+    await sql.query(stmt);
+  }
+  console.log(`✓ ${file} (${stmts.length} statements)`);
 }
 
 console.log("Done.");
