@@ -71,7 +71,7 @@ export async function POST(request: Request) {
   if (headerTaskId && txId) {
     try {
       const result = await service.verifyPayment(headerTaskId, txId);
-      const task = await service.getResult(headerTaskId);
+      const task: Record<string, unknown> = await service.getPublicResult(headerTaskId);
       return Response.json({
         status: result.status,
         taskId: headerTaskId,
@@ -136,7 +136,7 @@ export async function GET(request: Request) {
 
   try {
     const service = createTaskService((await import("@/server/db")).sql);
-    const task = await service.getResult(taskId);
+    const task: Record<string, unknown> = await service.getPublicResult(taskId);
     return Response.json({
       task,
       refunded: task.refunded ?? false,

@@ -206,8 +206,9 @@ export class TaskService {
       FROM task_claims WHERE task_id = ${taskId}
     `) as TaskClaimRow[];
 
+    const { gold_answer, ...safeTask } = task;
     return {
-      ...task,
+      ...safeTask,
       consensus: task.consensus_reached ?? undefined,
       consensusAnswer: task.consensus_answer,
       submissions: claims.map((c) => ({
@@ -216,6 +217,15 @@ export class TaskService {
       })),
       refunded: task.status === "refunded",
     };
+  }
+
+  /**
+   * Public result for agent-facing API — strips internal/sensitive fields.
+   */
+  async getPublicResult(taskId: string) {
+    const result = await this.getResult(taskId);
+    const { payment_tx_id, batch_payment_tx_id, payer_address, worker_address, worker_answer, is_gold, ...safe } = result as Record<string, unknown>;
+    return safe;
   }
 
   async getPaidTasks(workerAddress: string, taskTypes?: string[]) {
