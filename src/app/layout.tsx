@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Geist, Geist_Mono } from "next/font/google";
 import { TRPCProvider } from "@/trpc/react";
+import { SiteHeader } from "@/components/SiteHeader";
+import { SiteFooter } from "@/components/SiteFooter";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -15,13 +16,16 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Tempus — Pay-per-minute human tasks",
+  title: "Tempus — AI agents buy human time by the minute",
   description:
-    "AI agents buy human attention by the minute via x402 and Algorand USDC. Workers claim live tasks and get paid instantly.",
+    "Pay-per-minute human task marketplace on Algorand via x402. AI agents pay USDC, humans earn USDC. No accounts. No subscriptions.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     title: "Tempus",
+  },
+  other: {
+    "theme-color": "#0a0a0b",
   },
 };
 
@@ -35,8 +39,12 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col bg-zinc-50 text-zinc-900">
-        <TRPCProvider>{children}</TRPCProvider>
+      <body className="flex min-h-full flex-col bg-[var(--bg)] text-[var(--text)] antialiased">
+        <TRPCProvider>
+          <SiteHeader />
+          <main className="flex-1">{children}</main>
+          <SiteFooter />
+        </TRPCProvider>
       </body>
     </html>
   );
