@@ -33,12 +33,12 @@ export function ConnectWalletButton() {
         className="flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--text)] hover:bg-[var(--bg-subtle)] transition-colors"
       >
         <span className="h-2 w-2 rounded-full bg-[var(--accent-2)]" />
-        <AddressChip address={address} />
+        <AddressChip address={address ?? ""} />
       </button>
       {open && (
         <div className="absolute right-0 top-full mt-2 w-48 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--bg-elevated)] py-1 shadow-xl z-50">
           <button
-            onClick={() => { navigator.clipboard.writeText(address); setOpen(false); }}
+            onClick={() => { navigator.clipboard.writeText(address ?? ""); setOpen(false); }}
             className="w-full px-4 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)] transition-colors"
           >
             Copy address
