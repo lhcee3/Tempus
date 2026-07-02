@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { TRPCProvider } from "@/trpc/react";
+import { WalletProvider } from "@/components/WalletProvider";
+import { Toaster } from "@/components/ui/Toast";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import "./globals.css";
@@ -41,9 +43,13 @@ export default function RootLayout({
     >
       <body className="flex min-h-full flex-col bg-[var(--bg)] text-[var(--text)] antialiased">
         <TRPCProvider>
-          <SiteHeader />
-          <main className="flex-1">{children}</main>
-          <SiteFooter />
+          <WalletProvider>
+            <Toaster>
+              <SiteHeader />
+              <main className="flex-1">{children}</main>
+              <SiteFooter />
+            </Toaster>
+          </WalletProvider>
         </TRPCProvider>
       </body>
     </html>
