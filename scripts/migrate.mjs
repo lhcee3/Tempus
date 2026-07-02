@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { neon } from "@neondatabase/serverless";
+import { neon, UnsafeRawSql } from "@neondatabase/serverless";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsDir = path.join(__dirname, "..", "src/server/db/migrations");
@@ -43,9 +43,8 @@ const sql = neon(loadDatabaseUrl());
 for (const file of files) {
   const migration = fs.readFileSync(path.join(migrationsDir, file), "utf8");
   console.log(`Applying ${file}…`);
-  // Run the entire migration as a single query (files use IF NOT EXISTS and are idempotent)
-  // Using split(";") would break DO $$ blocks that contain semicolons.
-  await sql.query(migration);
+  // Use UnsafeRawSql to run the full migration (handles multi-statement SQL with DO blocks)
+  await sql(new UnsafeRawSql(migration));
   console.log(`✓ ${file}`);
 }
 
