@@ -741,7 +741,7 @@ export class TaskService {
     for (const task of tasks) {
       await this.sql`
         UPDATE tasks
-        SET status = 'paid', payment_tx_id = ${txId}
+        SET status = 'paid', batch_payment_tx_id = ${txId}
         WHERE id = ${task.id} AND status = 'pending_payment'
       `;
       await logEvent(this.sql, task.id, "pending_payment", "paid", {
