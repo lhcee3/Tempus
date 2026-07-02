@@ -43,9 +43,9 @@ const sql = neon(loadDatabaseUrl());
 for (const file of files) {
   const migration = fs.readFileSync(path.join(migrationsDir, file), "utf8");
   console.log(`Applying ${file}…`);
-  for (const stmt of migration.split(";").map((s) => s.trim()).filter(Boolean)) {
-    await sql.query(stmt);
-  }
+  // Run the entire migration as a single query (files use IF NOT EXISTS and are idempotent)
+  // Using split(";") would break DO $$ blocks that contain semicolons.
+  await sql.query(migration);
   console.log(`✓ ${file}`);
 }
 
