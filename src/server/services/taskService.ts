@@ -206,7 +206,8 @@ export class TaskService {
       FROM task_claims WHERE task_id = ${taskId}
     `) as TaskClaimRow[];
 
-    const { gold_answer, ...safeTask } = task;
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { gold_answer: _ga, ...safeTask } = task;
     return {
       ...safeTask,
       consensus: task.consensus_reached ?? undefined,
@@ -224,7 +225,8 @@ export class TaskService {
    */
   async getPublicResult(taskId: string) {
     const result = await this.getResult(taskId);
-    const { payment_tx_id, batch_payment_tx_id, payer_address, worker_address, worker_answer, is_gold, ...safe } = result as Record<string, unknown>;
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { payment_tx_id: _ptx, batch_payment_tx_id: _bptx, payer_address: _pa, worker_address: _wa, worker_answer: _wa2, is_gold: _ig, ...safe } = result as Record<string, unknown>;
     return safe;
   }
 

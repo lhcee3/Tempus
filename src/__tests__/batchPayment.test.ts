@@ -15,7 +15,7 @@ describe("batch payment (audit item 2)", () => {
 
   it("verifies a 2-task batch without uniqueness error", async () => {
     const { sql } = createMockDb();
-    const api = appRouter.createCaller({ sql });
+    const api = appRouter.createCaller({ sql: sql as never });
 
     const t1 = await api.task.create({
       description: "Batch task A",
@@ -44,7 +44,7 @@ describe("batch payment (audit item 2)", () => {
 
   it("rejects a second verify on an already-paid single task", async () => {
     const { sql } = createMockDb();
-    const api = appRouter.createCaller({ sql });
+    const api = appRouter.createCaller({ sql: sql as never });
 
     const created = await api.task.create({
       description: "Replay test",

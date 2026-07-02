@@ -76,7 +76,7 @@ export async function processOutbox(sql: Sql): Promise<{
 
   let processed = 0;
   let failed = 0;
-  let skipped = 0;
+  const skipped = 0;
 
   for (const entry of pending) {
     if (entry.amount <= 0) {

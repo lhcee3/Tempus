@@ -21,10 +21,23 @@ import { WorkerAuth } from "@/app/dashboard/_components/WorkerAuth";
 import { WORKER_ADDRESS_KEY, WORKER_VERIFIED_KEY } from "@/utils/peraWallet";
 
 export default function DashboardPage() {
-  const [workerAddress, setWorkerAddress] = useState("");
-  const [verified, setVerified] = useState(false);
-  const [taskTypes, setTaskTypes] = useState<TaskType[]>([]);
-  const [sessionEarnings, setSessionEarnings] = useState(0);
+  const [workerAddress, setWorkerAddress] = useState(
+    () => (typeof window !== "undefined" ? localStorage.getItem(WORKER_ADDRESS_KEY) ?? "" : ""),
+  );
+  const [verified, setVerified] = useState(
+    () =>
+      typeof window !== "undefined"
+        ? localStorage.getItem(WORKER_VERIFIED_KEY) === "true"
+        : false,
+  );
+  const [taskTypes, setTaskTypes] = useState<TaskType[]>(
+    () => (typeof window !== "undefined" ? loadTaskTypeFilters() : []),
+  );
+  const [sessionEarnings, setSessionEarnings] = useState(() => {
+    if (typeof window === "undefined") return 0;
+    const e = Number.parseFloat(localStorage.getItem(SESSION_EARNINGS_KEY) ?? "0");
+    return Number.isFinite(e) ? e : 0;
+  });
   const [claimedTask, setClaimedTask] = useState<PaidTask | null>(null);
   const [answer, setAnswer] = useState("");
   const [selectedOption, setSelectedOption] = useState("");
@@ -99,18 +112,6 @@ export default function DashboardPage() {
   });
 
   useEffect(() => {
-    const stored = localStorage.getItem(WORKER_ADDRESS_KEY);
-    const isVerified = localStorage.getItem(WORKER_VERIFIED_KEY) === "true";
-    const earnings = Number.parseFloat(
-      localStorage.getItem(SESSION_EARNINGS_KEY) ?? "0",
-    );
-    if (stored) {
-      setWorkerAddress(stored);
-      setVerified(isVerified);
-    }
-    setTaskTypes(loadTaskTypeFilters());
-    setSessionEarnings(Number.isFinite(earnings) ? earnings : 0);
-
     if ("serviceWorker" in navigator) {
       void navigator.serviceWorker.register("/sw.js").catch(() => {});
     }

@@ -9,24 +9,18 @@ describe("payout outbox opt-in failure path (audit item 3)", () => {
   });
 
   it("handles payout failure gracefully (no throw to caller)", async () => {
-    // Mock sendPayout to throw (simulating not-opted-in)
     vi.mocked(algorand.sendPayout).mockRejectedValue(
       new Error("not opted in: USDC asset 10458941"),
     );
 
-    // sendOrEnqueue catches the error and enqueues to outbox
-    // Mock the outbox insertion to return an id
-    vi.mocked(payoutOutbox.sendOrEnqueue).mockResolvedValue({
-      txId: "OUTBOX_ID",
-    });
-
-    // The function should not throw — it catches and enqueues
     const result = await payoutOutbox.sendOrEnqueue(
-      "test-sql",
-      "TASK_ID",
-      "WORKER_ADDR",
-      0.01,
-      "payout",
+      "test-sql" as never,
+      {
+        taskId: "TASK_ID",
+        toAddress: "WORKER_ADDR",
+        amount: 0.01,
+        kind: "payout",
+      },
     );
     expect(result).toBeDefined();
   });
@@ -36,9 +30,7 @@ describe("payout outbox opt-in failure path (audit item 3)", () => {
       new Error("not opted in"),
     );
 
-    // Run processOutbox — it should process pending items
-    // and write to dead_letters after MAX_ATTEMPTS
-    const result = await payoutOutbox.processOutbox("test-sql");
+    const result = await payoutOutbox.processOutbox("test-sql" as never);
     expect(result).toBeDefined();
   });
 
@@ -49,11 +41,13 @@ describe("payout outbox opt-in failure path (audit item 3)", () => {
     });
 
     const result = await payoutOutbox.sendOrEnqueue(
-      "test-sql",
-      "TASK_ID",
-      "WORKER_ADDR",
-      0.01,
-      "payout",
+      "test-sql" as never,
+      {
+        taskId: "TASK_ID",
+        toAddress: "WORKER_ADDR",
+        amount: 0.01,
+        kind: "payout",
+      },
     );
     expect(result.txId).toBe("PAID_TX_ID");
   });
